@@ -8,7 +8,7 @@
 #
 # 必要なもの:
 #   - ffmpeg（必須。環境変数 FFMPEG で実行パスを上書き可。例: vendor/ffmpeg.exe）
-#   - curl, jq（任意。あれば局名を取得してタグ／ファイル名に使う）
+#   - curl, jq（任意。あれば配信URL・局名を公式 API から取得する）
 #
 # 例:
 #   ./rec_listenradio.sh -c 30011 -d 30
@@ -18,7 +18,10 @@
 set -eu
 
 readonly ORIGIN="https://listenradio.jp"
-readonly STREAM_FMT="https://mtist.as.smartstream.ne.jp/%s/livestream/playlist.m3u8"
+# 配信URLは局ごとに異なり変更もあるため、公式 API（toppage.aspx の ChannelHls）から取得する。
+# 取得できない場合（curl/jq が無い等）は STREAM_FMT（標準ホスト）を使う。
+readonly STREAM_FMT="https://lrst.smartstream.ne.jp/%s/livestream/playlist.m3u8"
+readonly TOPPAGE_FMT="https://listenradio.jp/service/toppage.aspx?channelid=%s&devtype=ios"
 readonly SCHEDULE_FMT="https://listenradio.jp/service/schedule.aspx?channelid=%s"
 readonly CHANNELLIST_URL="https://listenradio.jp/service/channellist.aspx?categoryid=10005&offset=0&count=999"
 readonly UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
@@ -149,7 +152,14 @@ if [ -z "$output" ]; then
 fi
 
 # ---- エンコード設定 ----
-stream_url=$(printf "$STREAM_FMT" "$channel")
+stream_url=""
+if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  top_url=$(printf "$TOPPAGE_FMT" "$channel")
+  stream_url=$(curl -fsS -A "$UA" -e "$ORIGIN/" -H "X-LR-Client: web" "$top_url" 2>/dev/null \
+    | jq -r '.Channel.ChannelHls // empty' 2>/dev/null || true)
+  stream_url="${stream_url/#http:\/\//https://}"  # 公式サイト同様 https に揃える
+fi
+[ -z "$stream_url" ] && stream_url=$(printf "$STREAM_FMT" "$channel")
 # $() は末尾改行を削るため、CRLF はリテラル連結で付ける（ffmpeg は各ヘッダを CRLF 終端で受け取る）
 hdr="Origin: ${ORIGIN}"$'\r\n'
 
